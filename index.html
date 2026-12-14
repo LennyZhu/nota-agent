@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nota · 便签</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f5ef;color:#203e36;margin:0;font:15px/1.7 system-ui,sans-serif}header,main{width:min(1060px,92%);margin:auto}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}header{padding:23px 0;border-bottom:1px solid #d9ded3}strong{font: bold 32px Georgia;letter-spacing:-1px}b{color:#217554}small,footer{color:#63746e;font-size:13px}main{display:grid;grid-template-columns:2fr 1fr;gap:36px;padding:38px 0}h1{font-size:30px;margin:0 0 18px}h2{font-size:18px;margin:25px 0 12px}aside h2{margin:10px 0 25px}article,.pad{padding:22px;background:white;border-radius:18px;margin-bottom:15px;border:1px solid #e1e3da;overflow-wrap:anywhere}.pad{box-shadow:0 7px 22px #24403609}.pad:focus-within{border-color:#589277}textarea,button{font:inherit;color:inherit}textarea{width:100%;font-size:17px;min-height:118px;resize:vertical;border:none;outline:none}button{border:none;background:#e4eadd;cursor:pointer;border-radius:10px;padding:7px 12px;font-size:13px}button:hover{filter:brightness(.94)}button:disabled{opacity:.55}#go{background:#155e46;color:white;font-weight:600;padding:11px 22px;font-size:15px}aside article{background:#e9eedf;border:none}label{display:flex;align-items:start;gap:9px;padding:12px 0;border-bottom:1px solid #d4ddca}input{accent-color:#155e46;width:17px;height:17px;flex:none;margin-top:5px}label:has(:checked){text-decoration:line-through;color:#708075}summary{cursor:pointer;color:#64746b;font-size:13px}p{white-space:pre-wrap;margin:10px 0}code{display:block;font:13px/2 monospace;color:#246e51}#msg{color:#973d20}#samples:not([hidden]){display:flex;gap:8px;flex-wrap:wrap}i{display:inline-block;background:#155e46;width:5px;height:19px;border-radius:6px;margin-right:3px;vertical-align:middle}i:nth-child(2){height:33px}i:nth-child(3){height:24px}i:nth-child(4){height:12px}progress{accent-color:#216c50;width:100%}@media(max-width:720px){main{display:block;padding:22px 0}header{flex-wrap:wrap}.pad,article{padding:15px}h1{font-size:24px}}
+</style>
+<header><strong><i></i><i></i><i></i><i></i> Nota</strong><small id=mode></small></header>
+<main><div><h1>想记下什么？</h1>
+<div class=pad><textarea maxlength=2000 id=draft placeholder="写下想法、交代待办，或问问之前的记录…"></textarea><footer><span id=count></span><button id=go>整理便签　↑</button></footer></div>
+<div id=samples><button>＋ 会议纪要</button><button>＋ 查历史报价</button><button>＋ 随手记</button></div>
+<p role=status id=msg></p><h2>最近便签</h2><div id=notes></div></div>
+<aside><article><h2>我的待办　<small id=total></small></h2><div id=tasks></div></article>
+<article style="background:#fff"><div class=row><b>Free · 今日额度</b><span id=quota></span></div><progress max=10 id=meter></progress><small>香港时间 00:00 重置 · 失败退回</small></article>
+<small>仅创建本地清单，不发送通知。<br>模型模式会将输入及命中的历史发送给模型服务商。</small></aside></main>
+<script>
+const $=id=>document.getElementById(id),d=$('draft'),go=$('go')
+function add(parent,tag,text){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
+const post=(path,obj)=>fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)})
+async function refresh(){
+ const s=await (await fetch('/state')).json()
+ $('mode').textContent=s.live?'●  模型已配置 · 本地账户':'本地规则演示 · 未调用大模型'
+ $('quota').textContent=s.used+' / 10';$('meter').value=s.used
+ $('total').textContent=s.tasks.filter(t=>!t.done).length+' 项未完成'
+ $('tasks').textContent=s.tasks.length?'':'试试「会议纪要」，提取的任务会出现在这里。'
+ for(const t of s.tasks){
+  const l=add($('tasks'),'label',''),c=add(l,'input','')
+  c.type='checkbox';c.checked=t.done;add(l,'span',t.title)
+  c.onchange=async()=>{try{if(!(await post('/task',{id:t.id,done:c.checked})).ok)throw Error();await refresh()}catch{c.checked=!c.checked;$('msg').textContent='更新失败，请重试'}}
+ }
+ $('notes').textContent=s.notes.length?'':'还没有便签。选一个示例开始吧。'
+ for(const n of s.notes){
+  const a=add($('notes'),'article',''),r=n.result
+  add(a,'small',(r.live?'AI 整理':'规则演示')+'　·　'+new Date(n.stamp).toLocaleString('zh-CN'))
+  add(a,'p',r.summary.replace(/\*\*(.+?)\*\*/g,'$1'))
+  for(const x of r.trace)add(a,'code','✓ '+x)
+  for(const h of r.sources)add(a,'p','引用 '+h.day+' ｜ '+h.body)
+  const details=add(a,'details','');add(details,'summary','查看原文');add(details,'p',n.body)
+ }
+}
+const examples=['和张总确认了首批报价为 8 万元。记得明天发合同给张总，提醒我周五核对交付清单。','上次张总的报价是多少？','今天试用了新麦克风，户外收音比之前清楚。']
+function count(){ $('count').textContent=d.value.length+' / 2000' }
+d.oninput=count;count()
+Array.from($('samples').children).forEach((b,i)=>b.onclick=()=>{d.value=examples[i];count();d.focus()})
+go.onclick=async()=>{
+ const body=d.value.trim();if(!body){d.focus();return}
+ go.disabled=d.disabled=true;$('samples').hidden=true;$('msg').textContent='正在整理…'
+ try{
+ let pending=JSON.parse(sessionStorage.pending||'null')
+ if(pending?.body!==body)pending={id:crypto.randomUUID(),body}
+ sessionStorage.pending=JSON.stringify(pending)
+ const res=await post('/note',pending)
+ if(res.status===202)$('msg').textContent='还在处理中，请稍后重试。'
+ else if(res.ok){d.value='';count();sessionStorage.removeItem('pending');$('msg').textContent=''}
+ else $('msg').textContent=res.status===429?'今日额度已用完。':'未完成，请重试。'+((await res.json()).error||'')
+ await refresh()
+ }catch{$('msg').textContent='连接中断，请重试。'}
+ finally{go.disabled=d.disabled=false;$('samples').hidden=false}
+}
+d.value=JSON.parse(sessionStorage.pending||'null')?.body||'';count();refresh()
+</script></html>
